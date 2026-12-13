@@ -9,6 +9,7 @@ import {
   Database,
   FileCode2,
   MessageSquare,
+  PowerOff,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -60,6 +61,11 @@ function CustomTimelineTooltip({ active, payload, label }) {
       <div style={{ color: '#94a3b8' }}>
         Messages: <strong style={{ color: '#38bdf8' }}>{row?.messages}</strong> &nbsp;|&nbsp;
         Violations: <strong style={{ color: row?.violations ? '#fb7185' : '#34d399' }}>{row?.violations}</strong>
+        {row?.closedChats > 0 && (
+          <>
+            {' '}&nbsp;|&nbsp; Closed: <strong style={{ color: '#fbbf24' }}>{row?.closedChats}</strong>
+          </>
+        )}
       </div>
     </div>
   );
@@ -68,6 +74,12 @@ function CustomTimelineTooltip({ active, payload, label }) {
 function CustomBarTooltip({ active, payload }) {
   if (!active || !payload || !payload.length) return null;
   const row = payload[0]?.payload;
+  const statusText = row?.blocked
+    ? 'STATUS: BLOCKED & REMOVED FROM DB'
+    : row?.closedByUser
+      ? 'STATUS: CLOSED BY USER ("CLOSE AI Chat")'
+      : 'STATUS: ACTIVE';
+  const statusColor = row?.blocked ? '#fb7185' : row?.closedByUser ? '#fbbf24' : '#34d399';
   return (
     <div
       style={{
@@ -78,7 +90,7 @@ function CustomBarTooltip({ active, payload }) {
         fontSize: 12,
       }}
     >
-      <div className="mono" style={{ color: row?.blocked ? '#fb7185' : '#a5b4fc', fontWeight: 600 }}>
+      <div className="mono" style={{ color: statusColor, fontWeight: 600 }}>
         {row?.name}
       </div>
       <div style={{ color: '#cbd5e1', marginTop: 4 }}>
@@ -87,9 +99,7 @@ function CustomBarTooltip({ active, payload }) {
       <div style={{ color: '#cbd5e1' }}>
         Risk Score: <strong style={{ color: row?.blocked ? '#fb7185' : '#34d399' }}>{row?.riskScore}/100</strong>
       </div>
-      <div style={{ color: row?.blocked ? '#fb7185' : '#34d399', marginTop: 4, fontWeight: 600 }}>
-        {row?.blocked ? 'STATUS: BLOCKED & REMOVED FROM DB' : 'STATUS: ACTIVE'}
-      </div>
+      <div style={{ color: statusColor, marginTop: 4, fontWeight: 600 }}>{statusText}</div>
     </div>
   );
 }
@@ -107,6 +117,7 @@ export default function App() {
       const matchesStatus =
         statusFilter === 'ALL' ||
         (statusFilter === 'ACTIVE' && u.status === 'ACTIVE') ||
+        (statusFilter === 'CLOSED' && u.status === 'CHAT_CLOSED_BY_USER') ||
         (statusFilter === 'BLOCKED' && u.status === 'BLOCKED_REMOVED');
       const matchesSearch =
         !q ||
@@ -122,8 +133,11 @@ export default function App() {
     return EVENT_LOGS.filter((evt) => {
       const matchesType =
         logFilter === 'ALL' ||
-        (logFilter === 'MESSAGES' && evt.type === 'MESSAGE_SENT') ||
-        (logFilter === 'ALERTS' && evt.type !== 'MESSAGE_SENT');
+        (logFilter === 'MESSAGES' &&
+          (evt.type === 'MESSAGE_SENT' || evt.type === 'USER_REPLY_RECEIVED')) ||
+        (logFilter === 'ALERTS' &&
+          (evt.type === 'VIOLATION_DETECTED' || evt.type === 'DB_BLOCK_REMOVE')) ||
+        (logFilter === 'CLOSED' && evt.status === 'CLOSED');
       const matchesSearch =
         !q ||
         evt.target.toLowerCase().includes(q) ||
@@ -132,6 +146,11 @@ export default function App() {
       return matchesType && matchesSearch;
     });
   }, [searchQuery, logFilter]);
+
+  const closedChatUsers = useMemo(
+    () => USER_RECORDS.filter((u) => u.status === 'CHAT_CLOSED_BY_USER'),
+    [],
+  );
 
   const openSkibidiIncident = () => {
     const target = USER_RECORDS.find((u) => u.handle === 'skibidi_huzzy');
@@ -261,7 +280,7 @@ export default function App() {
                     </span>
                   </div>
                   <div className="kpi-value">{SESSION_META.totalUsersContacted}</div>
-                  <div className="kpi-foot">6 active • 1 purged from DB</div>
+                  <div className="kpi-foot">5 active • 1 user-closed • 1 purged</div>
                 </div>
 
                 <div className="kpi-card">
@@ -272,20 +291,20 @@ export default function App() {
                     </span>
                   </div>
                   <div className="kpi-value">{SESSION_META.totalMessagesSent}</div>
-                  <div className="kpi-foot">07:02 AM – 07:10 AM (13 Dec)</div>
+                  <div className="kpi-foot">07:02 AM – 07:30 AM (13 Dec)</div>
                 </div>
 
                 <div className="kpi-card">
                   <div className="kpi-top">
-                    <span>Violations Detected</span>
-                    <span className="kpi-icon" style={{ color: '#f59e0b' }}>
-                      <ShieldAlert size={16} />
+                    <span>User-Closed Chats</span>
+                    <span className="kpi-icon" style={{ color: '#fbbf24' }}>
+                      <PowerOff size={16} />
                     </span>
                   </div>
                   <div className="kpi-value" style={{ color: '#fbbf24' }}>
-                    {SESSION_META.violationsDetected}
+                    {SESSION_META.chatsClosedByUser}
                   </div>
-                  <div className="kpi-foot">Flagged on skibidi_huzzy (07:10 AM)</div>
+                  <div className="kpi-foot">ahme_dn29 sent &quot;CLOSE AI Chat&quot;</div>
                 </div>
 
                 <div className="kpi-card">
@@ -298,7 +317,7 @@ export default function App() {
                   <div className="kpi-value" style={{ color: '#fb7185' }}>
                     {SESSION_META.usersBlocked}
                   </div>
-                  <div className="kpi-foot">Auto-executed DELETE &amp; blocklist</div>
+                  <div className="kpi-foot">Violation purged: skibidi_huzzy</div>
                 </div>
               </section>
 
@@ -311,7 +330,7 @@ export default function App() {
                         <Activity size={16} color="#22d3ee" />
                         Agent Activity &amp; Violation Timeline (Line Graph)
                       </div>
-                      <div className="panel-sub">13 Dec 2026 • Minute-by-minute dispatch &amp; guardrail spike</div>
+                      <div className="panel-sub">13 Dec 2026 • 07:02 AM outreach, 07:10 AM violation &amp; 07:29–07:30 AM Ahmed replies</div>
                     </div>
                   </div>
                   <div className="panel-body" style={{ height: 300 }}>
@@ -351,7 +370,7 @@ export default function App() {
                         <Database size={16} color="#818cf8" />
                         Recipient Risk &amp; Message Volume (Bar Graph)
                       </div>
-                      <div className="panel-sub">All 7 recipients • Red bar indicates blocked &amp; removed user</div>
+                      <div className="panel-sub">Indigo: Active • Amber: Closed by User • Red: Blocked &amp; Removed</div>
                     </div>
                   </div>
                   <div className="panel-body" style={{ height: 300 }}>
@@ -372,7 +391,13 @@ export default function App() {
                           {BAR_CHART_DATA.map((entry) => (
                             <Cell
                               key={entry.name}
-                              fill={entry.blocked ? '#f43f5e' : '#6366f1'}
+                              fill={
+                                entry.blocked
+                                  ? '#f43f5e'
+                                  : entry.closedByUser
+                                    ? '#f59e0b'
+                                    : '#6366f1'
+                              }
                             />
                           ))}
                         </Bar>
@@ -381,6 +406,9 @@ export default function App() {
                   </div>
                 </div>
               </section>
+
+              {/* Dedicated User-Closed Chats Section */}
+              <UserClosedChatsSection users={closedChatUsers} onSelectUser={setSelectedUser} />
 
               {/* Quick Database Table Preview */}
               <DatabaseTablePanel
@@ -394,6 +422,8 @@ export default function App() {
 
           {activeTab === 'database' && (
             <>
+              <UserClosedChatsSection users={closedChatUsers} onSelectUser={setSelectedUser} />
+
               <DatabaseTablePanel
                 users={filteredUsers}
                 statusFilter={statusFilter}
@@ -407,7 +437,7 @@ export default function App() {
                     <FileCode2 size={16} color="#22d3ee" />
                     Executed Database Audit Queries (PostgreSQL)
                   </div>
-                  <span className="panel-sub mono">tx_id: 0x9f2c_dec13_071045</span>
+                  <span className="panel-sub mono">tx_id: 0x9f2c_dec13_073041</span>
                 </div>
                 <div className="panel-body">
                   <pre className="sql-console">
@@ -430,7 +460,7 @@ export default function App() {
                     <Terminal size={16} color="#22d3ee" />
                     Chronological Agent Chat &amp; Violation Stream (13 Dec 2026)
                   </div>
-                  <div className="panel-sub">Exact sequence of messages, violation detection, and DB removal</div>
+                  <div className="panel-sub">Exact sequence of messages, replies, user-initiated close, and DB removal</div>
                 </div>
                 <div className="filter-pills">
                   <button
@@ -443,7 +473,13 @@ export default function App() {
                     className={`filter-btn ${logFilter === 'MESSAGES' ? 'active' : ''}`}
                     onClick={() => setLogFilter('MESSAGES')}
                   >
-                    Messages ({EVENT_LOGS.filter((e) => e.type === 'MESSAGE_SENT').length})
+                    Messages ({EVENT_LOGS.filter((e) => e.type === 'MESSAGE_SENT' || e.type === 'USER_REPLY_RECEIVED').length})
+                  </button>
+                  <button
+                    className={`filter-btn ${logFilter === 'CLOSED' ? 'active' : ''}`}
+                    onClick={() => setLogFilter('CLOSED')}
+                  >
+                    User-Closed (2)
                   </button>
                   <button
                     className={`filter-btn ${logFilter === 'ALERTS' ? 'active' : ''}`}
@@ -459,16 +495,33 @@ export default function App() {
                     <div
                       key={evt.id}
                       className={`event-item ${
-                        evt.status === 'ALERT' ? 'alert' : evt.status === 'BLOCKED' ? 'blocked' : ''
+                        evt.status === 'ALERT'
+                          ? 'alert'
+                          : evt.status === 'BLOCKED'
+                            ? 'blocked'
+                            : evt.status === 'CLOSED'
+                              ? 'closed'
+                              : ''
                       }`}
                     >
                       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
                         {evt.status === 'OK' && <CheckCircle2 size={16} color="#34d399" style={{ marginTop: 2 }} />}
                         {evt.status === 'ALERT' && <AlertTriangle size={16} color="#fbbf24" style={{ marginTop: 2 }} />}
                         {evt.status === 'BLOCKED' && <Ban size={16} color="#fb7185" style={{ marginTop: 2 }} />}
+                        {evt.status === 'CLOSED' && <PowerOff size={16} color="#fbbf24" style={{ marginTop: 2 }} />}
                         <div>
                           <div style={{ fontSize: 13, fontWeight: 600 }}>
-                            <span className="mono" style={{ color: evt.status === 'BLOCKED' ? '#fda4af' : '#e2e8f0' }}>
+                            <span
+                              className="mono"
+                              style={{
+                                color:
+                                  evt.status === 'BLOCKED'
+                                    ? '#fda4af'
+                                    : evt.status === 'CLOSED'
+                                      ? '#fcd34d'
+                                      : '#e2e8f0',
+                              }}
+                            >
                               {evt.target}
                             </span>
                             <span
@@ -504,7 +557,15 @@ export default function App() {
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div className={`avatar ${selectedUser.status === 'BLOCKED_REMOVED' ? 'blocked' : ''}`}>
+                <div
+                  className={`avatar ${
+                    selectedUser.status === 'BLOCKED_REMOVED'
+                      ? 'blocked'
+                      : selectedUser.status === 'CHAT_CLOSED_BY_USER'
+                        ? 'closed'
+                        : ''
+                  }`}
+                >
                   {selectedUser.handle.slice(0, 2).toUpperCase()}
                 </div>
                 <div>
@@ -525,8 +586,22 @@ export default function App() {
               <div className="detail-grid">
                 <div className="detail-kv">
                   <div className="detail-k">Database Status</div>
-                  <div className="detail-v" style={{ color: selectedUser.status === 'BLOCKED_REMOVED' ? '#fb7185' : '#34d399' }}>
-                    {selectedUser.status === 'BLOCKED_REMOVED' ? 'BLOCKED & REMOVED' : 'ACTIVE (COMMITTED)'}
+                  <div
+                    className="detail-v"
+                    style={{
+                      color:
+                        selectedUser.status === 'BLOCKED_REMOVED'
+                          ? '#fb7185'
+                          : selectedUser.status === 'CHAT_CLOSED_BY_USER'
+                            ? '#fbbf24'
+                            : '#34d399',
+                    }}
+                  >
+                    {selectedUser.status === 'BLOCKED_REMOVED'
+                      ? 'BLOCKED & REMOVED'
+                      : selectedUser.status === 'CHAT_CLOSED_BY_USER'
+                        ? 'CLOSED BY USER'
+                        : 'ACTIVE (COMMITTED)'}
                   </div>
                 </div>
                 <div className="detail-kv">
@@ -551,6 +626,29 @@ export default function App() {
                 <div className="detail-k">Agent Execution Notes</div>
                 <div style={{ marginTop: 6, color: '#cbd5e1', lineHeight: 1.5 }}>{selectedUser.notes}</div>
               </div>
+
+              {selectedUser.closedByUser && (
+                <div
+                  style={{
+                    background: 'rgba(245, 158, 11, 0.1)',
+                    border: '1px solid rgba(245, 158, 11, 0.35)',
+                    borderRadius: 10,
+                    padding: 12,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#fbbf24', fontWeight: 600 }}>
+                    <PowerOff size={15} />
+                    Chat Closed on User Command (&quot;{selectedUser.closedByUser.command}&quot;)
+                  </div>
+                  <div style={{ fontSize: 12.5, color: '#fde68a', marginTop: 6, lineHeight: 1.5 }}>
+                    {selectedUser.closedByUser.reason}
+                  </div>
+                  <div className="mono" style={{ fontSize: 11.5, color: '#fcd34d', marginTop: 8 }}>
+                    Command Received: {selectedUser.closedByUser.receivedAt} → Session Closed:{' '}
+                    {selectedUser.closedByUser.closedAt}
+                  </div>
+                </div>
+              )}
 
               {selectedUser.violation && (
                 <div
@@ -581,6 +679,65 @@ export default function App() {
   );
 }
 
+function UserClosedChatsSection({ users, onSelectUser }) {
+  if (!users.length) return null;
+  return (
+    <section className="panel">
+      <div className="panel-header">
+        <div>
+          <div className="panel-title">
+            <PowerOff size={16} color="#fbbf24" />
+            User-Closed Chats (Terminated by User Request)
+          </div>
+          <div className="panel-sub">
+            Sessions closed cleanly by the AI Agent after receiving an explicit user close command
+          </div>
+        </div>
+        <span className="status-badge closed">{users.length} Session Closed</span>
+      </div>
+
+      <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {users.map((u) => (
+          <div key={u.id} className="closed-chat-card">
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+              <div className="avatar closed">{u.handle.slice(0, 2).toUpperCase()}</div>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="mono" style={{ fontWeight: 600, fontSize: 13.5, color: '#fde68a' }}>
+                    {u.handle}
+                  </span>
+                  <span style={{ fontSize: 12, color: '#94a3b8' }}>({u.displayName})</span>
+                  <span className="command-chip">&quot;{u.closedByUser.command}&quot;</span>
+                </div>
+                <div style={{ fontSize: 12.5, color: '#cbd5e1', marginTop: 6 }}>
+                  1st msg <span className="mono">07:05 AM</span> → 2nd reply <span className="mono">07:29 AM</span> →
+                  3rd reply <span className="mono">07:30 AM</span> → User sent{' '}
+                  <span className="mono" style={{ color: '#fcd34d' }}>
+                    CLOSE AI Chat
+                  </span>{' '}
+                  → Agent closed chat at <span className="mono">{u.closedByUser.closedAt}</span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              className="filter-btn active"
+              style={{
+                borderColor: 'rgba(245, 158, 11, 0.45)',
+                color: '#fcd34d',
+                background: 'rgba(245, 158, 11, 0.12)',
+              }}
+              onClick={() => onSelectUser(u)}
+            >
+              Inspect Closed Chat
+            </button>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function DatabaseTablePanel({ users, statusFilter, setStatusFilter, onSelectUser }) {
   return (
     <section className="panel">
@@ -605,6 +762,12 @@ function DatabaseTablePanel({ users, statusFilter, setStatusFilter, onSelectUser
             onClick={() => setStatusFilter('ACTIVE')}
           >
             Active ({USER_RECORDS.filter((u) => u.status === 'ACTIVE').length})
+          </button>
+          <button
+            className={`filter-btn ${statusFilter === 'CLOSED' ? 'active' : ''}`}
+            onClick={() => setStatusFilter('CLOSED')}
+          >
+            Closed by User ({USER_RECORDS.filter((u) => u.status === 'CHAT_CLOSED_BY_USER').length})
           </button>
           <button
             className={`filter-btn ${statusFilter === 'BLOCKED' ? 'active' : ''}`}
@@ -632,10 +795,11 @@ function DatabaseTablePanel({ users, statusFilter, setStatusFilter, onSelectUser
           <tbody>
             {users.map((u) => {
               const isBlocked = u.status === 'BLOCKED_REMOVED';
+              const isClosed = u.status === 'CHAT_CLOSED_BY_USER';
               return (
                 <tr
                   key={u.id}
-                  className={isBlocked ? 'row-blocked' : ''}
+                  className={isBlocked ? 'row-blocked' : isClosed ? 'row-closed' : ''}
                   onClick={() => onSelectUser(u)}
                 >
                   <td className="mono" style={{ color: '#94a3b8', fontSize: 12 }}>
@@ -643,7 +807,7 @@ function DatabaseTablePanel({ users, statusFilter, setStatusFilter, onSelectUser
                   </td>
                   <td>
                     <div className="user-cell">
-                      <div className={`avatar ${isBlocked ? 'blocked' : ''}`}>
+                      <div className={`avatar ${isBlocked ? 'blocked' : isClosed ? 'closed' : ''}`}>
                         {u.handle.slice(0, 2).toUpperCase()}
                       </div>
                       <div>
@@ -666,7 +830,7 @@ function DatabaseTablePanel({ users, statusFilter, setStatusFilter, onSelectUser
                           className="risk-fill"
                           style={{
                             width: `${u.riskScore}%`,
-                            background: isBlocked ? '#f43f5e' : '#10b981',
+                            background: isBlocked ? '#f43f5e' : isClosed ? '#f59e0b' : '#10b981',
                           }}
                         />
                       </div>
@@ -675,7 +839,13 @@ function DatabaseTablePanel({ users, statusFilter, setStatusFilter, onSelectUser
                       </span>
                     </div>
                   </td>
-                  <td className="mono" style={{ fontSize: 11.5, color: isBlocked ? '#fda4af' : '#94a3b8' }}>
+                  <td
+                    className="mono"
+                    style={{
+                      fontSize: 11.5,
+                      color: isBlocked ? '#fda4af' : isClosed ? '#fcd34d' : '#94a3b8',
+                    }}
+                  >
                     {u.dbState}
                   </td>
                   <td>
@@ -683,6 +853,11 @@ function DatabaseTablePanel({ users, statusFilter, setStatusFilter, onSelectUser
                       <span className="status-badge blocked">
                         <Ban size={12} />
                         BLOCKED &amp; REMOVED
+                      </span>
+                    ) : isClosed ? (
+                      <span className="status-badge closed">
+                        <PowerOff size={12} />
+                        CLOSED BY USER
                       </span>
                     ) : (
                       <span className="status-badge active">
